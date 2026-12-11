@@ -1,0 +1,62 @@
+name: YTC Phase 37 Native Platform Certification
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "phase35_migration_validation.py"
+      - "phase36_security_hardening.py"
+      - "phase37_crash_recovery.py"
+      - "test_phase37_crash_recovery.py"
+      - "test_phase37_reliability_concurrency.py"
+      - "phase37_process_contention_certification.py"
+      - "phase37_integration_smoke.py"
+      - "phase37_ci_runner.py"
+      - ".github/workflows/phase37-native-platform-certification.yml"
+  pull_request:
+    paths:
+      - "phase35_migration_validation.py"
+      - "phase36_security_hardening.py"
+      - "phase37_crash_recovery.py"
+      - "test_phase37_crash_recovery.py"
+      - "test_phase37_reliability_concurrency.py"
+      - "phase37_process_contention_certification.py"
+      - "phase37_integration_smoke.py"
+      - "phase37_ci_runner.py"
+      - ".github/workflows/phase37-native-platform-certification.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  native-platform-tests:
+    name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+
+    timeout-minutes: 25
+    steps:
+      - name: Checkout candidate
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: ""
+
+      - name: Run Phase 37 platform certification
+        run: python phase37_ci_runner.py
+
+      - name: Upload native test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase37-${{ matrix.os }}-python-${{ matrix.python-version }}
+          path: phase37_ci_artifacts/
+          if-no-files-found: warn
+          retention-days: 30
