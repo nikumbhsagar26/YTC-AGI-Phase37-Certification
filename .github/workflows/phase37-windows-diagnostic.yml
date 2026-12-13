@@ -1,0 +1,41 @@
+
+name: Phase 37 Windows Owner Diagnostic
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "phase37_windows_owner_diagnostic.py"
+      - "phase37_crash_recovery.py"
+      - ".github/workflows/phase37-windows-diagnostic.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  windows-owner-diagnostic:
+    runs-on: windows-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Windows owner diagnostic
+        shell: pwsh
+        run: |
+          python phase37_windows_owner_diagnostic.py |
+            Tee-Object -FilePath windows_owner_diagnostic.log
+
+      - name: Upload diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-owner-diagnostic-python-3.12
+          path: windows_owner_diagnostic.log
+          if-no-files-found: warn
