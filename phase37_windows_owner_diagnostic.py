@@ -243,9 +243,13 @@ def main() -> int:
     return 0
 
 
+
 if __name__ == "__main__":
     try:
-        sys.exit(main())
-    except BaseException:
+        exit_code = main()
+    except Exception:
         traceback.print_exc()
-        sys.exit(2)
+        exit_code = 2
+
+    raise SystemExit(exit_code)
+
