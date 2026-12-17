@@ -29,8 +29,12 @@ jobs:
       - name: Run Windows owner diagnostic
         shell: pwsh
         run: |
-          python phase37_windows_owner_diagnostic.py |
-            Tee-Object -FilePath windows_owner_diagnostic.log
+          python phase37_windows_owner_diagnostic.py *> windows_owner_diagnostic.log
+          $pythonExitCode = $LASTEXITCODE
+          Get-Content windows_owner_diagnostic.log
+          if ($pythonExitCode -ne 0) {
+            exit $pythonExitCode
+          }
 
       - name: Upload diagnostic evidence
         if: always()
