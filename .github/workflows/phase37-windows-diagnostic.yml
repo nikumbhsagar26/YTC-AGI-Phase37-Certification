@@ -25,6 +25,11 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          
+      - name: Check Python syntax
+        run: |
+          python -m py_compile phase37_windows_owner_diagnostic.py
+
 
       - name: Run Windows owner diagnostic
         shell: pwsh
