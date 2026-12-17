@@ -1,14 +1,13 @@
+
 """
 YTC Phase 37 - Windows Owner Detection Diagnostic
---------------------------------------------------
-Read-only diagnostic. It does NOT touch YTC live data, lock directories,
-backup files, or recovery state. Run from the repository root:
+Checkpoint and Exception Logging Edition
 
-    python phase37_windows_owner_diagnostic.py
-
-It imports phase37_crash_recovery.py and reports observed owner-status
-behavior. It does not change the implementation or assert a certification pass.
+Read-only diagnostic.
+Does NOT modify YTC live data, backups, lock directories,
+or recovery state.
 """
+
 import json
 import os
 import platform
@@ -16,13 +15,39 @@ import subprocess
 import sys
 import time
 import socket
+import traceback
 from pathlib import Path
 
 import phase37_crash_recovery as recovery
 
 
+CHECKPOINTS = []
+ERRORS = []
+
+
+def checkpoint(name, details=None):
+    entry = {
+        "checkpoint": name,
+        "time_unix_ns": time.time_ns(),
+        "details": details
+    }
+    CHECKPOINTS.append(entry)
+    print(f"[CHECKPOINT] {name}", flush=True)
+
+
+def record_exception(stage, exc):
+    error = {
+        "stage": stage,
+        "exception": type(exc).__name__,
+        "message": str(exc),
+        "traceback": traceback.format_exc()
+    }
+    ERRORS.append(error)
+    print(f"[ERROR] {stage}: {type(exc).__name__}: {exc}", flush=True)
+    traceback.print_exc()
+
+
 def make_owner(pid: int) -> dict:
-    """Create a diagnostic owner record matching this host and protocol."""
     return {
         "protocol": recovery.PROTOCOL,
         "claim_id": "diagnostic-" + str(pid),
@@ -40,37 +65,51 @@ def make_owner(pid: int) -> dict:
 def raw_probe(pid: int) -> dict:
     try:
         os.kill(int(pid), 0)
-        return {"raw_result": "NO_EXCEPTION", "exception": None, "errno": None,
-                "winerror": None, "message": None}
+        return {
+            "raw_result": "NO_EXCEPTION",
+            "exception": None,
+            "errno": None,
+            "winerror": None,
+            "message": None
+        }
     except BaseException as exc:
         return {
             "raw_result": "EXCEPTION",
             "exception": type(exc).__name__,
             "errno": getattr(exc, "errno", None),
             "winerror": getattr(exc, "winerror", None),
-            "message": str(exc),
+            "message": str(exc)
         }
 
 
 def inspect_case(label: str, pid: int) -> dict:
+    checkpoint(f"{label}:START")
+
     owner = make_owner(pid)
     raw = raw_probe(pid)
+
     try:
         status = recovery._owner_status(owner)
         status_error = None
     except BaseException as exc:
+        record_exception(f"{label}:OWNER_STATUS", exc)
         status = None
         status_error = f"{type(exc).__name__}: {exc}"
+
+    checkpoint(f"{label}:END", {"status": status})
+
     return {
         "case": label,
         "pid": int(pid),
         "raw_os_kill_zero": raw,
         "ytc_owner_status": status,
-        "ytc_status_error": status_error,
+        "ytc_status_error": status_error
     }
 
 
 def main() -> int:
+    checkpoint("MAIN_STARTED")
+
     report = {
         "diagnostic": "YTC Phase 37 Windows Owner Detection",
         "read_only": True,
@@ -79,61 +118,134 @@ def main() -> int:
         "python": sys.version,
         "hostname": socket.gethostname(),
         "cases": [],
+        "checkpoints": CHECKPOINTS,
+        "errors": ERRORS,
         "notes": [
-            "No YTC data, recovery directories, or source files are modified.",
-            "The exited-child PID is observed immediately after process exit; PID reuse is theoretically possible.",
-            "UNKNOWN is a conservative outcome and is not automatically a defect."
-        ],
+            "No YTC data or recovery directories are modified.",
+            "UNKNOWN is a conservative outcome.",
+            "Diagnostic results are observations, not certification."
+        ]
     }
 
-    # Current process should be observable as ACTIVE.
-    report["cases"].append(inspect_case("current_process_expected_active", os.getpid()))
-
-    # Observe the exact OS behavior for a process created and then exited here.
-    child = subprocess.Popen([sys.executable, "-c", "pass"])
-    child_pid = child.pid
-    child.wait(timeout=15)
-    report["cases"].append(inspect_case("just_exited_child_expected_dead_if_detectable", child_pid))
-
-    # A malformed PID must fail closed as UNKNOWN.
-    malformed = make_owner(0)
-    malformed["pid"] = "not-a-pid"
     try:
-        malformed_status = recovery._owner_status(malformed)
-        malformed_error = None
-    except BaseException as exc:
-        malformed_status = None
-        malformed_error = f"{type(exc).__name__}: {exc}"
-    report["cases"].append({
-        "case": "malformed_pid_expected_unknown",
-        "pid": "not-a-pid",
-        "ytc_owner_status": malformed_status,
-        "ytc_status_error": malformed_error,
-    })
+        checkpoint("CURRENT_PROCESS_CHECK_START")
+        report["cases"].append(
+            inspect_case(
+                "current_process_expected_active",
+                os.getpid()
+            )
+        )
+        checkpoint("CURRENT_PROCESS_CHECK_END")
 
-    # Confirm permission-denied behavior deterministically without changing OS state.
-    # The patch is scoped to this call only.
-    original_kill = recovery.os.kill
-    try:
-        def denied_kill(pid, sig):
-            raise PermissionError("diagnostic simulated permission denial")
-        recovery.os.kill = denied_kill
-        denied_status = recovery._owner_status(make_owner(os.getpid()))
-        denied_error = None
+        checkpoint("CHILD_PROCESS_START")
+
+        child = subprocess.Popen(
+            [sys.executable, "-c", "pass"]
+        )
+
+        child_pid = child.pid
+        checkpoint("CHILD_PROCESS_CREATED", {"pid": child_pid})
+
+        child.wait(timeout=15)
+
+        checkpoint("CHILD_PROCESS_EXITED", {
+            "pid": child_pid,
+            "returncode": child.returncode
+        })
+
+        report["cases"].append(
+            inspect_case(
+                "just_exited_child_expected_dead_if_detectable",
+                child_pid
+            )
+        )
+
+        checkpoint("MALFORMED_PID_CHECK_START")
+
+        malformed = make_owner(0)
+        malformed["pid"] = "not-a-pid"
+
+        try:
+            malformed_status = recovery._owner_status(malformed)
+            malformed_error = None
+        except BaseException as exc:
+            record_exception("MALFORMED_PID_CHECK", exc)
+            malformed_status = None
+            malformed_error = f"{type(exc).__name__}: {exc}"
+
+        report["cases"].append({
+            "case": "malformed_pid_expected_unknown",
+            "pid": "not-a-pid",
+            "ytc_owner_status": malformed_status,
+            "ytc_status_error": malformed_error
+        })
+
+        checkpoint("MALFORMED_PID_CHECK_END")
+
+        checkpoint("PERMISSION_DENIED_CHECK_START")
+
+        original_kill = recovery.os.kill
+
+        try:
+            def denied_kill(pid, sig):
+                raise PermissionError(
+                    "diagnostic simulated permission denial"
+                )
+
+            recovery.os.kill = denied_kill
+
+            denied_status = recovery._owner_status(
+                make_owner(os.getpid())
+            )
+            denied_error = None
+
+        except BaseException as exc:
+            record_exception("PERMISSION_DENIED_CHECK", exc)
+            denied_status = None
+            denied_error = f"{type(exc).__name__}: {exc}"
+
+        finally:
+            recovery.os.kill = original_kill
+
+        report["cases"].append({
+            "case": "simulated_permission_denied_expected_unknown",
+            "ytc_owner_status": denied_status,
+            "ytc_status_error": denied_error
+        })
+
+        checkpoint("PERMISSION_DENIED_CHECK_END")
+
     except BaseException as exc:
-        denied_status = None
-        denied_error = f"{type(exc).__name__}: {exc}"
+        record_exception("MAIN_EXECUTION", exc)
+
     finally:
-        recovery.os.kill = original_kill
-    report["cases"].append({
-        "case": "simulated_permission_denied_expected_unknown",
-        "ytc_owner_status": denied_status,
-        "ytc_status_error": denied_error,
-    })
+        checkpoint("REPORT_GENERATION_START")
 
-    print(json.dumps(report, indent=2, sort_keys=True))
+        report["checkpoints"] = CHECKPOINTS
+        report["errors"] = ERRORS
+
+        try:
+            output = json.dumps(
+                report,
+                indent=2,
+                sort_keys=True
+            )
+            print(output, flush=True)
+            checkpoint("JSON_REPORT_GENERATED")
+
+        except BaseException as exc:
+            record_exception("JSON_REPORT_GENERATION", exc)
+            print("[FATAL] Unable to generate JSON report", flush=True)
+
+    if ERRORS:
+        return 1
+
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        sys.exit(main())
+    except BaseException:
+        traceback.print_exc()
+        sys.exit(2)
