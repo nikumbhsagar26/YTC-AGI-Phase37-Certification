@@ -29,11 +29,34 @@ jobs:
       - name: Run Windows owner diagnostic
         shell: pwsh
         run: |
-          python phase37_windows_owner_diagnostic.py *> windows_owner_diagnostic.log
-          $pythonExitCode = $LASTEXITCODE
-          Get-Content windows_owner_diagnostic.log
-          if ($pythonExitCode -ne 0) {
-            exit $pythonExitCode
+          $ErrorActionPreference = "Continue"
+
+          "=== WINDOWS DIAGNOSTIC STARTED ===" | Set-Content windows_owner_diagnostic.log
+          "=== PYTHON VERSION ===" | Tee-Object -FilePath windows_owner_diagnostic.log -Append
+
+          python --version 2>&1 | Tee-Object -FilePath windows_owner_diagnostic.log -Append
+
+          "=== IMPORT PREFLIGHT ===" | Tee-Object -FilePath windows_owner_diagnostic.log -Append
+
+          python -u -c "import phase37_crash_recovery; print('PHASE37_IMPORT_OK')" 2>&1 | Tee-Object -FilePath windows_owner_diagnostic.log -Append
+          $importExitCode = $LASTEXITCODE
+
+          "=== IMPORT EXIT CODE: $importExitCode ===" | Tee-Object -FilePath windows_owner_diagnostic.log -Append
+
+          "=== DIAGNOSTIC SCRIPT START ===" | Tee-Object -FilePath windows_owner_diagnostic.log -Append
+
+          python -u -X faulthandler phase37_windows_owner_diagnostic.py 2>&1 | Tee-Object -FilePath windows_owner_diagnostic.log -Append
+          $diagnosticExitCode = $LASTEXITCODE
+
+          "=== DIAGNOSTIC EXIT CODE: $diagnosticExitCode ===" | Tee-Object -FilePath windows_owner_diagnostic.log -Append
+          "=== WINDOWS DIAGNOSTIC FINISHED ===" | Tee-Object -FilePath windows_owner_diagnostic.log -Append
+
+          if ($diagnosticExitCode -ne 0) {
+            exit $diagnosticExitCode
+          }
+
+          if ($importExitCode -ne 0) {
+            exit $importExitCode
           }
 
       - name: Upload diagnostic evidence
