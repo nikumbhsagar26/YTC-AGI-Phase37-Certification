@@ -1,0 +1,57 @@
+
+name: YTC Independent Windows Subprocess Diagnostic
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "windows_subprocess_diagnostic.py"
+      - ".github/workflows/windows-subprocess-diagnostic.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  windows-subprocess:
+    runs-on: windows-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run independent subprocess diagnostic
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Continue"
+
+          "=== WINDOWS SUBPROCESS TEST START ===" |
+            Set-Content windows_subprocess_diagnostic.log
+
+          python --version 2>&1 |
+            Tee-Object -FilePath windows_subprocess_diagnostic.log -Append
+
+          python -u -X faulthandler windows_subprocess_diagnostic.py 2>&1 |
+            Tee-Object -FilePath windows_subprocess_diagnostic.log -Append
+
+          $testExitCode = $LASTEXITCODE
+
+          "=== TEST EXIT CODE: $testExitCode ===" |
+            Tee-Object -FilePath windows_subprocess_diagnostic.log -Append
+
+          if ($testExitCode -ne 0) {
+            exit $testExitCode
+          }
+
+      - name: Upload subprocess diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-subprocess-diagnostic-python-3.12
+          path: windows_subprocess_diagnostic.log
+          if-no-files-found: warn
