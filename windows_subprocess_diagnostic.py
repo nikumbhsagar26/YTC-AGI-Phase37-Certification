@@ -224,9 +224,12 @@ def main():
     return 0 if REPORT["passed"] else 1
 
 
+
 if __name__ == "__main__":
     try:
-        raise SystemExit(main())
-    except BaseException:
+        exit_code = main()
+    except Exception:
         traceback.print_exc()
-        raise SystemExit(2)
+        exit_code = 2
+
+    raise SystemExit(exit_code)
