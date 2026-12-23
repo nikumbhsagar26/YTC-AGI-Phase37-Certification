@@ -1,5 +1,6 @@
 
-import json, os, shutil, subprocess, sys, tempfile, textwrap, time, unittest\nfrom unittest.mock import patch
+import json, os, shutil, subprocess, sys, tempfile, textwrap, time, unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -232,8 +233,7 @@ class CrashRecoveryTests(unittest.TestCase):
             "protocol": cr.PROTOCOL, "pid": 1234, "hostname": cr.socket.gethostname(),
             "liveness_method": "conservative_pid_probe", "claim_id": "legacy-claim",
         }
-        with patch.object(cr.os, "name", "nt"), \\
-             patch.object(cr, "_windows_process_info", return_value=("ACTIVE", 123)):
+        with patch.object(cr.os, "name", "nt"), patch.object(cr, "_windows_process_info", return_value=("ACTIVE", 123)):
             with patch.object(cr.os, "kill", side_effect=AssertionError("os.kill must not run")):
                 self.assertEqual(cr._owner_status(owner), "ACTIVE")
 
