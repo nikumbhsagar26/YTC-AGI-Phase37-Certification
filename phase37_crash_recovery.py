@@ -89,6 +89,8 @@ def _windows_process_info(pid: int) -> tuple[str, int | None]:
         kernel32.OpenProcess.restype = wintypes.HANDLE
         kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
         kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+        kernel32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        kernel32.WaitForSingleObject.restype = wintypes.DWORD
         kernel32.GetProcessTimes.argtypes = (
             wintypes.HANDLE,
             ctypes.POINTER(wintypes.FILETIME),
@@ -107,11 +109,20 @@ def _windows_process_info(pid: int) -> tuple[str, int | None]:
             return ("DEAD", None) if error in (87, 1168) else ("UNKNOWN", None)
 
         try:
+            # A process can legally exit with code 259; therefore STILL_ACTIVE alone
+            # is not proof of liveness. WaitForSingleObject distinguishes a signaled
+            # (terminated) process handle from a genuinely running process.
+            wait_result = kernel32.WaitForSingleObject(handle, 0)
+            if wait_result == 0:  # WAIT_OBJECT_0: process has terminated
+                return "DEAD", None
+            if wait_result != 258:  # WAIT_TIMEOUT: process is still running
+                return "UNKNOWN", None
+
             exit_code = wintypes.DWORD()
             if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
                 return "UNKNOWN", None
             if exit_code.value != 259:  # STILL_ACTIVE
-                return "DEAD", None
+                return "UNKNOWN", None
 
             creation = wintypes.FILETIME()
             exit_time = wintypes.FILETIME()
