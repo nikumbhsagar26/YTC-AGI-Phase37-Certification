@@ -209,6 +209,7 @@ class CrashRecoveryTests(unittest.TestCase):
     def _run_fake_windows_process_info(
         self, *, open_result=1234, open_error=5, wait_result=258,
         exit_ok=True, exit_code=259, times_ok=True, close_ok=True,
+        wait_exception=None,
     ):
         import ctypes
 
@@ -235,7 +236,12 @@ class CrashRecoveryTests(unittest.TestCase):
 
         kernel = FakeKernel32()
         kernel.OpenProcess = FakeFunction(lambda *_: open_result)
-        kernel.WaitForSingleObject = FakeFunction(lambda *_: wait_result)
+        def wait_for_single_object(*_):
+            if wait_exception is not None:
+                raise wait_exception
+            return wait_result
+
+        kernel.WaitForSingleObject = FakeFunction(wait_for_single_object)
         kernel.GetExitCodeProcess = FakeFunction(set_exit_code)
         kernel.GetProcessTimes = FakeFunction(set_process_times)
         kernel.CloseHandle = FakeFunction(lambda *_: close_ok)
@@ -265,6 +271,13 @@ class CrashRecoveryTests(unittest.TestCase):
         self.assertEqual((status, creation), ("UNKNOWN", None))
         self.assertFalse(diagnostic["close_handle"])
         self.assertIn("close_handle_winerror", diagnostic)
+
+    def test11f1_windows_close_failure_does_not_suppress_keyboard_interrupt(self):
+        with self.assertRaises(KeyboardInterrupt):
+            self._run_fake_windows_process_info(
+                close_ok=False,
+                wait_exception=KeyboardInterrupt("simulated inspection interrupt"),
+            )
 
     def test11g_windows_native_wait_api_failures_are_unknown(self):
         status, creation, diagnostic = self._run_fake_windows_process_info(wait_result=0xFFFFFFFF)
