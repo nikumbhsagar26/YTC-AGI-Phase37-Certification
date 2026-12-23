@@ -51,6 +51,10 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: ""
 
+      - name: Configure macOS temporary directory
+        if: runner.os == 'macOS'
+        run: echo "TMPDIR=/private/var/tmp" >> "$GITHUB_ENV"
+
       - name: Run Phase 37 platform certification
         run: python phase37_ci_runner.py
 
