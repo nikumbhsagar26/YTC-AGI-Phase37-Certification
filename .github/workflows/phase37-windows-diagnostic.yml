@@ -11,6 +11,7 @@ on:
   push:
     branches:
       - "phase37/windows-native-diagnostic-v1.2"
+      - "phase37/windows-native-diagnostic-v1.2-current-main"
     paths:
       - "windows_native_process_diagnostic.py"
       - "phase37_crash_recovery.py"
