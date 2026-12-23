@@ -206,6 +206,15 @@ class CrashRecoveryTests(unittest.TestCase):
         owner["pid"]=99999999
         self.assertEqual(cr._owner_status(owner),"DEAD")
 
+    def test11d_windows_owner_identity_diagnostic_is_reported_fail_closed(self):
+        diagnostic = {"api": "OpenProcess", "winerror": 5}
+        with patch.object(cr.os, "name", "nt"), patch.object(
+            cr, "_windows_process_info_diagnostic",
+            return_value=("UNKNOWN", None, diagnostic),
+        ):
+            with self.assertRaisesRegex(cr.RecoveryError, '"api": "OpenProcess"'):
+                cr._owner_identity()
+
     def test11a_windows_native_owner_creation_time_match_and_pid_reuse(self):
         owner = {
             "protocol": cr.PROTOCOL, "pid": 1234, "hostname": cr.socket.gethostname(),
