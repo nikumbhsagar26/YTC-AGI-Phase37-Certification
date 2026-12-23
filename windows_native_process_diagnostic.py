@@ -33,6 +33,8 @@ def api_error(stage,name):
 def ftval(x): return (int(x.high)<<32)|int(x.low)
 def owner_status(pid):
     if recovery is None: return {"status":None,"import_error":IMPORT_ERROR}
+    if os.name=="nt":
+        return {"status":"NOT_PROBED","reason":"Windows os.kill(pid, 0) can generate CTRL_C_EVENT; native process state is measured separately."}
     owner={"protocol":recovery.PROTOCOL,"claim_id":"diag-"+uuid.uuid4().hex,"pid":pid,"hostname":socket.gethostname(),"boot_id":None,"process_start_ticks":None,"liveness_method":"conservative_pid_probe","created_unix_ns":time.time_ns(),"recovery_state":"diagnostic_only","quarantine_name":None}
     try: return {"status":recovery._owner_status(owner)}
     except Exception as e:
@@ -50,6 +52,27 @@ def permission_case():
     except Exception as e:
         error("PERMISSION_SIMULATION",e); return {"passed":False,"exception":type(e).__name__,"message":str(e)}
     finally: recovery.os=original
+def owner_status_simulation():
+    if recovery is None: return {"passed":False,"status":"BLOCKED_IMPORT"}
+    original=recovery.os
+    class Proxy:
+        @staticmethod
+        def kill(pid,sig):
+            if pid==91001: return None
+            if pid==91002: raise ProcessLookupError(3,"simulated process absent")
+            raise PermissionError(5,"simulated access denied",None,5)
+    def owner(pid):
+        return {"protocol":recovery.PROTOCOL,"claim_id":"diag-sim-"+str(pid),"pid":pid,"hostname":socket.gethostname(),"boot_id":None,"process_start_ticks":None,"liveness_method":"conservative_pid_probe"}
+    try:
+        recovery.os=Proxy
+        observed={str(pid):recovery._owner_status(owner(pid)) for pid in (91001,91002,91003)}
+        expected={"91001":"ACTIVE","91002":"DEAD","91003":"UNKNOWN"}
+        return {"observed":observed,"expected":expected,"passed":observed==expected}
+    except Exception as e:
+        error("OWNER_STATUS_SIMULATION",e); return {"passed":False,"exception":type(e).__name__,"message":str(e)}
+    finally:
+        recovery.os=original
+
 def native_case():
     if os.name!="nt": return {"status":"SKIPPED","reason":"Windows-only"}
     k=ctypes.WinDLL("kernel32",use_last_error=True)
@@ -80,6 +103,8 @@ def native_case():
         ec=exitcode("ACTIVE_EXIT_CODE"); mark("NATIVE_ACTIVE_EXIT_CODE",exit_code=ec)
         t1=times(); mark("NATIVE_ACTIVE_PROCESS_TIMES",creation_filetime=t1)
         result["active"]={"popen_active":alive,"native_exit_code":ec,"still_active":ec==STILL_ACTIVE,"creation_filetime":t1,"ytc_owner":owner_status(p.pid)}
+        mark("OWNER_STATUS_OBSERVATION_FINISHED",platform=os.name)
+        mark("CHILD_WAIT_START",timeout_seconds=15)
         out,err=p.communicate(timeout=15); pycode=p.returncode; mark("CHILD_EXIT_OBSERVED",returncode=pycode)
         ec2=exitcode("EXITED_EXIT_CODE"); mark("NATIVE_EXIT_CODE_OBSERVED",exit_code=ec2)
         t2=times(); mark("NATIVE_EXITED_PROCESS_TIMES",creation_filetime=t2)
@@ -103,8 +128,8 @@ def main():
     ap=argparse.ArgumentParser(); ap.add_argument("--output-dir",default="diagnostic-output"); args=ap.parse_args()
     mark("DIAGNOSTIC_STARTED")
     if IMPORT_ERROR: EXCEPTIONS.append({"stage":"PHASE37_IMPORT",**IMPORT_ERROR})
-    cases={"permission_simulation":permission_case(),"native_process":native_case()}
-    passed=not EXCEPTIONS and not API_FAILURES and cases["permission_simulation"].get("passed") and cases["native_process"].get("status")=="PASS"
+    cases={"permission_simulation":permission_case(),"owner_status_simulation":owner_status_simulation(),"native_process":native_case()}
+    passed=not EXCEPTIONS and not API_FAILURES and cases["permission_simulation"].get("passed") and cases["owner_status_simulation"].get("passed") and cases["native_process"].get("status")=="PASS"
     mark("DIAGNOSTIC_FINISHED",passed=bool(passed))
     report={"schema_version":"1.0","version":"1.2","source_status":"RECONSTRUCTED_CANDIDATE","platform":platform.platform(),"os_name":os.name,"python":sys.version,"hostname":socket.gethostname(),"read_only":True,"pid_reuse_tested":False,"cases":cases,"checkpoints":CHECKPOINTS,"python_exceptions":EXCEPTIONS,"windows_api_failures":API_FAILURES,"diagnostic_passed":bool(passed),"safety_notes":["No YTC live data or recovery state is modified.","Only this diagnostic's own child process is terminated.","No recovery decision is invoked.","PID reuse is not tested."]}
     d=Path(args.output_dir); d.mkdir(parents=True,exist_ok=True); f=d/("phase37_windows_native_v1_2_"+datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")+"_"+uuid.uuid4().hex[:8]+".json")
