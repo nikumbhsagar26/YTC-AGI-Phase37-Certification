@@ -20,9 +20,11 @@ class FILETIME(ctypes.Structure):
     _fields_=[("low",wintypes.DWORD),("high",wintypes.DWORD)]
 def mark(name, **details):
     CHECKPOINTS.append({"name":name,"time_unix_ns":time.time_ns(),"details":details})
-    print("[CHECKPOINT]",name,flush=True)
+    print("[CHECKPOINT]",name,json.dumps(details,sort_keys=True),flush=True)
 def error(stage,exc):
-    EXCEPTIONS.append({"stage":stage,"type":type(exc).__name__,"message":str(exc),"errno":getattr(exc,"errno",None),"winerror":getattr(exc,"winerror",None),"traceback":traceback.format_exc()})
+    item={"stage":stage,"type":type(exc).__name__,"message":str(exc),"errno":getattr(exc,"errno",None),"winerror":getattr(exc,"winerror",None),"traceback":traceback.format_exc()}
+    EXCEPTIONS.append(item)
+    print("[PYTHON_EXCEPTION]",json.dumps(item,sort_keys=True),flush=True)
 def api_error(stage,name):
     code=ctypes.get_last_error()
     try: msg=ctypes.FormatError(code).strip()
@@ -60,8 +62,11 @@ def native_case():
         mark("CHILD_CREATE_START")
         p=subprocess.Popen([sys.executable,"-u","-c","import time,sys; print('CHILD_READY',flush=True); time.sleep(2); sys.exit(7)"],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,shell=False)
         result["pid"]=p.pid; mark("CHILD_CREATED",pid=p.pid)
+        mark("OPEN_PROCESS_CALL_START",pid=p.pid,access_mask=0x1000)
         ctypes.set_last_error(0); h=op(0x1000,False,p.pid)
+        mark("OPEN_PROCESS_CALL_RETURNED",handle_present=bool(h),last_error=ctypes.get_last_error())
         if not h: api_error("OPEN_PROCESS","OpenProcess"); result["status"]="OPEN_PROCESS_FAILED"; return result
+        mark("PROCESS_HANDLE_OPENED",pid=p.pid)
         def times():
             a,b,c,d=FILETIME(),FILETIME(),FILETIME(),FILETIME(); ctypes.set_last_error(0)
             if not gt(h,ctypes.byref(a),ctypes.byref(b),ctypes.byref(c),ctypes.byref(d)):
@@ -71,9 +76,13 @@ def native_case():
             v=wintypes.DWORD(); ctypes.set_last_error(0)
             if not ge(h,ctypes.byref(v)): api_error(stage,"GetExitCodeProcess"); return None
             return int(v.value)
-        alive=p.poll() is None; ec=exitcode("ACTIVE_EXIT_CODE"); t1=times()
+        alive=p.poll() is None; mark("PYTHON_ACTIVE_CHECK",active=alive)
+        ec=exitcode("ACTIVE_EXIT_CODE"); mark("NATIVE_ACTIVE_EXIT_CODE",exit_code=ec)
+        t1=times(); mark("NATIVE_ACTIVE_PROCESS_TIMES",creation_filetime=t1)
         result["active"]={"popen_active":alive,"native_exit_code":ec,"still_active":ec==STILL_ACTIVE,"creation_filetime":t1,"ytc_owner":owner_status(p.pid)}
-        out,err=p.communicate(timeout=15); pycode=p.returncode; ec2=exitcode("EXITED_EXIT_CODE"); t2=times()
+        out,err=p.communicate(timeout=15); pycode=p.returncode; mark("CHILD_EXIT_OBSERVED",returncode=pycode)
+        ec2=exitcode("EXITED_EXIT_CODE"); mark("NATIVE_EXIT_CODE_OBSERVED",exit_code=ec2)
+        t2=times(); mark("NATIVE_EXITED_PROCESS_TIMES",creation_filetime=t2)
         result["exited"]={"python_returncode":pycode,"native_exit_code":ec2,"stdout":out,"stderr":err,"ytc_owner":owner_status(p.pid)}
         result["creation_time_consistent"]=t1 is not None and t1==t2
         result["status"]="PASS" if alive and ec==STILL_ACTIVE and t1 is not None and pycode==7 and ec2==7 and result["creation_time_consistent"] else "FAIL"
