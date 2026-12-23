@@ -81,8 +81,9 @@ def _windows_process_info_diagnostic(pid: int) -> tuple[str, int | None, dict[st
         import ctypes
         from ctypes import wintypes
 
-        pid = int(pid)
-        if pid <= 0:
+        # Windows process IDs are DWORD values. Reject bools and coercible
+        # strings rather than silently accepting malformed owner identities.
+        if type(pid) is not int or pid <= 0 or pid > 0xFFFFFFFF:
             diagnostic.update({"api": "input_validation", "result": "invalid_pid"})
             return "UNKNOWN", None, diagnostic
 
@@ -120,50 +121,73 @@ def _windows_process_info_diagnostic(pid: int) -> tuple[str, int | None, dict[st
             # All other failures (including access denied) remain UNKNOWN.
             return ("DEAD", None, diagnostic) if error == 87 else ("UNKNOWN", None, diagnostic)
 
+        result: tuple[str, int | None] = ("UNKNOWN", None)
+        close_ok = False
         try:
             diagnostic["api"] = "WaitForSingleObject"
             wait_result = int(kernel32.WaitForSingleObject(handle, 0))
             diagnostic["wait_result"] = wait_result
             if wait_result == 0:  # WAIT_OBJECT_0: process has terminated
-                return "DEAD", None, diagnostic
-            if wait_result != 258:  # WAIT_TIMEOUT: process is still running
+                result = ("DEAD", None)
+            elif wait_result != 258:  # WAIT_TIMEOUT: process is still running
                 error = ctypes.get_last_error() if wait_result == 0xFFFFFFFF else None
                 diagnostic.update({"api": "WaitForSingleObject", "winerror": error})
-                return "UNKNOWN", None, diagnostic
-
-            diagnostic["api"] = "GetExitCodeProcess"
-            exit_code = wintypes.DWORD()
-            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
-                error = ctypes.get_last_error()
-                diagnostic.update({"api": "GetExitCodeProcess", "winerror": error})
-                return "UNKNOWN", None, diagnostic
-            diagnostic["exit_code"] = int(exit_code.value)
-            if exit_code.value != 259:  # STILL_ACTIVE
-                diagnostic.update({"api": "GetExitCodeProcess", "result": "unexpected_exit_code"})
-                return "UNKNOWN", None, diagnostic
-
-            diagnostic["api"] = "GetProcessTimes"
-            creation = wintypes.FILETIME()
-            exit_time = wintypes.FILETIME()
-            kernel_time = wintypes.FILETIME()
-            user_time = wintypes.FILETIME()
-            if not kernel32.GetProcessTimes(
-                handle,
-                ctypes.byref(creation),
-                ctypes.byref(exit_time),
-                ctypes.byref(kernel_time),
-                ctypes.byref(user_time),
-            ):
-                error = ctypes.get_last_error()
-                diagnostic.update({"api": "GetProcessTimes", "winerror": error})
-                return "UNKNOWN", None, diagnostic
-            filetime = (int(creation.dwHighDateTime) << 32) | int(creation.dwLowDateTime)
-            diagnostic.update({"api": "complete", "creation_filetime": filetime})
-            return "ACTIVE", filetime, diagnostic
+            else:
+                diagnostic["api"] = "GetExitCodeProcess"
+                exit_code = wintypes.DWORD()
+                if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                    error = ctypes.get_last_error()
+                    diagnostic.update({"api": "GetExitCodeProcess", "winerror": error})
+                else:
+                    diagnostic["exit_code"] = int(exit_code.value)
+                    if exit_code.value != 259:  # STILL_ACTIVE
+                        diagnostic.update({"api": "GetExitCodeProcess", "result": "unexpected_exit_code"})
+                    else:
+                        diagnostic["api"] = "GetProcessTimes"
+                        creation = wintypes.FILETIME()
+                        exit_time = wintypes.FILETIME()
+                        kernel_time = wintypes.FILETIME()
+                        user_time = wintypes.FILETIME()
+                        if not kernel32.GetProcessTimes(
+                            handle,
+                            ctypes.byref(creation),
+                            ctypes.byref(exit_time),
+                            ctypes.byref(kernel_time),
+                            ctypes.byref(user_time),
+                        ):
+                            error = ctypes.get_last_error()
+                            diagnostic.update({"api": "GetProcessTimes", "winerror": error})
+                        else:
+                            filetime = (int(creation.dwHighDateTime) << 32) | int(creation.dwLowDateTime)
+                            if filetime <= 0 or filetime > 0xFFFFFFFFFFFFFFFF:
+                                diagnostic.update({"api": "GetProcessTimes", "result": "invalid_creation_filetime"})
+                            else:
+                                diagnostic.update({"api": "complete", "creation_filetime": filetime})
+                                result = ("ACTIVE", filetime)
         finally:
-            diagnostic["close_handle"] = bool(kernel32.CloseHandle(handle))
-            if not diagnostic["close_handle"]:
-                diagnostic["close_handle_winerror"] = ctypes.get_last_error()
+            # Cleanup must never return from finally: doing so would suppress an
+            # in-flight KeyboardInterrupt/SystemExit or another exception.
+            try:
+                close_ok = bool(kernel32.CloseHandle(handle))
+                diagnostic["close_handle"] = close_ok
+            except Exception as exc:
+                # Preserve any exception already propagating from the inspection.
+                close_ok = False
+                diagnostic.update({
+                    "close_handle": False,
+                    "close_handle_exception_type": type(exc).__name__,
+                    "close_handle_exception_message": str(exc)[:240],
+                })
+            if not close_ok:
+                try:
+                    diagnostic["close_handle_winerror"] = ctypes.get_last_error()
+                except Exception:
+                    diagnostic["close_handle_winerror"] = None
+
+        if not close_ok:
+            # Incomplete native inspection must remain UNKNOWN.
+            return "UNKNOWN", None, diagnostic
+        return result[0], result[1], diagnostic
     except (ValueError, TypeError, OverflowError) as exc:
         diagnostic.update({
             "api": diagnostic.get("api", "input_validation"),
@@ -256,9 +280,13 @@ def _owner_status(owner: dict[str, Any]) -> str:
         return "ACTIVE" if current_start == int(owner["process_start_ticks"]) else "DEAD"
     if method == "windows_native_process":
         expected_creation = owner.get("process_creation_time_filetime")
-        if not isinstance(expected_creation, int) or expected_creation <= 0:
+        pid = owner.get("pid")
+        # bool is an int subclass in Python; require exact JSON integer types.
+        if type(expected_creation) is not int or not (0 < expected_creation <= 0xFFFFFFFFFFFFFFFF):
             return "UNKNOWN"
-        status, actual_creation = _windows_process_info(owner["pid"])
+        if type(pid) is not int or not (0 < pid <= 0xFFFFFFFF):
+            return "UNKNOWN"
+        status, actual_creation = _windows_process_info(pid)
         if status != "ACTIVE":
             return status
         if actual_creation is None:
@@ -269,9 +297,8 @@ def _owner_status(owner: dict[str, Any]) -> str:
             # Backward compatibility for pre-native owner records. Without a stored
             # creation FILETIME, a live PID is conservatively ACTIVE (PID reuse may
             # delay recovery); importantly, never call os.kill(pid, 0) on Windows.
-            try:
-                pid = int(owner["pid"])
-            except (ValueError, TypeError):
+            pid = owner.get("pid")
+            if type(pid) is not int or not (0 < pid <= 0xFFFFFFFF):
                 return "UNKNOWN"
             status, _ = _windows_process_info(pid)
             return status
