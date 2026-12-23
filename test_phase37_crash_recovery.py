@@ -1,5 +1,5 @@
 
-import json, os, shutil, subprocess, sys, tempfile, textwrap, time, unittest
+import json, os, shutil, subprocess, sys, tempfile, textwrap, time, unittest\nfrom unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -204,6 +204,38 @@ class CrashRecoveryTests(unittest.TestCase):
         owner=cr._owner_identity()
         owner["pid"]=99999999
         self.assertEqual(cr._owner_status(owner),"DEAD")
+
+    def test11a_windows_native_owner_creation_time_match_and_pid_reuse(self):
+        owner = {
+            "protocol": cr.PROTOCOL, "pid": 1234, "hostname": cr.socket.gethostname(),
+            "liveness_method": "windows_native_process", "claim_id": "test-claim",
+            "process_creation_time_filetime": 987654321,
+        }
+        with patch.object(cr, "_windows_process_info", return_value=("ACTIVE", 987654321)):
+            self.assertEqual(cr._owner_status(owner), "ACTIVE")
+        with patch.object(cr, "_windows_process_info", return_value=("ACTIVE", 987654322)):
+            self.assertEqual(cr._owner_status(owner), "DEAD")
+
+    def test11b_windows_native_owner_unknown_is_fail_closed(self):
+        owner = {
+            "protocol": cr.PROTOCOL, "pid": 1234, "hostname": cr.socket.gethostname(),
+            "liveness_method": "windows_native_process", "claim_id": "test-claim",
+            "process_creation_time_filetime": 987654321,
+        }
+        with patch.object(cr, "_windows_process_info", return_value=("UNKNOWN", None)):
+            self.assertEqual(cr._owner_status(owner), "UNKNOWN")
+        owner.pop("process_creation_time_filetime")
+        self.assertEqual(cr._owner_status(owner), "UNKNOWN")
+
+    def test11c_windows_legacy_owner_never_uses_os_kill(self):
+        owner = {
+            "protocol": cr.PROTOCOL, "pid": 1234, "hostname": cr.socket.gethostname(),
+            "liveness_method": "conservative_pid_probe", "claim_id": "legacy-claim",
+        }
+        with patch.object(cr.os, "name", "nt"), \\
+             patch.object(cr, "_windows_process_info", return_value=("ACTIVE", 123)):
+            with patch.object(cr.os, "kill", side_effect=AssertionError("os.kill must not run")):
+                self.assertEqual(cr._owner_status(owner), "ACTIVE")
 
     def test12_invalid_stage_name_rejected(self):
         with tempfile.TemporaryDirectory() as td:
