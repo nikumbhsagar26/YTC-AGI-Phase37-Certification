@@ -1,0 +1,75 @@
+name: Phase 37 Windows Native Diagnostic v1.2
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "phase37/windows-native-diagnostic-v1.2"
+    paths:
+      - "windows_native_process_diagnostic.py"
+      - "phase37_crash_recovery.py"
+      - ".github/workflows/phase37-windows-diagnostic.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  windows-native-diagnostic:
+    name: Windows Python ${{ matrix.python-version }}
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Create evidence directory
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path diagnostic-output | Out-Null
+          "=== WINDOWS NATIVE DIAGNOSTIC v1.2 ===" | Set-Content diagnostic-output\run.log
+          "=== PYTHON ===" | Add-Content diagnostic-output\run.log
+          python --version 2>&1 | Tee-Object -FilePath diagnostic-output\run.log -Append
+
+      - name: Compile diagnostic source
+        shell: pwsh
+        run: |
+          python -m py_compile windows_native_process_diagnostic.py 2>&1 | Tee-Object -FilePath diagnostic-output\run.log -Append
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Import preflight
+        shell: pwsh
+        run: |
+          "=== PHASE37 IMPORT PREFLIGHT ===" | Tee-Object -FilePath diagnostic-output\run.log -Append
+          python -u -c "import phase37_crash_recovery; print('PHASE37_IMPORT_OK')" 2>&1 | Tee-Object -FilePath diagnostic-output\run.log -Append
+          $code = $LASTEXITCODE
+          "IMPORT_EXIT_CODE=$code" | Tee-Object -FilePath diagnostic-output\run.log -Append
+          if ($code -ne 0) { Write-Host "Import preflight failed; running diagnostic anyway to capture structured evidence." }
+
+      - name: Run native process diagnostic
+        shell: pwsh
+        run: |
+          "=== DIAGNOSTIC START ===" | Tee-Object -FilePath diagnostic-output\run.log -Append
+          python -u -X faulthandler windows_native_process_diagnostic.py --output-dir diagnostic-output 2>&1 | Tee-Object -FilePath diagnostic-output\run.log -Append
+          $code = $LASTEXITCODE
+          "DIAGNOSTIC_EXIT_CODE=$code" | Tee-Object -FilePath diagnostic-output\run.log -Append
+          "=== DIAGNOSTIC END ===" | Tee-Object -FilePath diagnostic-output\run.log -Append
+          if ($code -ne 0) { exit $code }
+
+      - name: Upload diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase37-windows-native-v1.2-python-${{ matrix.python-version }}
+          path: diagnostic-output/
+          if-no-files-found: error
+          retention-days: 14
