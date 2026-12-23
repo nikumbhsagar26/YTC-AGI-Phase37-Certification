@@ -81,8 +81,9 @@ def _windows_process_info_diagnostic(pid: int) -> tuple[str, int | None, dict[st
         import ctypes
         from ctypes import wintypes
 
-        pid = int(pid)
-        if pid <= 0:
+        # Windows process IDs are DWORD values. Reject bools and coercible
+        # strings rather than silently accepting malformed owner identities.
+        if type(pid) is not int or pid <= 0 or pid > 0xFFFFFFFF:
             diagnostic.update({"api": "input_validation", "result": "invalid_pid"})
             return "UNKNOWN", None, diagnostic
 
@@ -158,12 +159,18 @@ def _windows_process_info_diagnostic(pid: int) -> tuple[str, int | None, dict[st
                 diagnostic.update({"api": "GetProcessTimes", "winerror": error})
                 return "UNKNOWN", None, diagnostic
             filetime = (int(creation.dwHighDateTime) << 32) | int(creation.dwLowDateTime)
+            if filetime <= 0 or filetime > 0xFFFFFFFFFFFFFFFF:
+                diagnostic.update({"api": "GetProcessTimes", "result": "invalid_creation_filetime"})
+                return "UNKNOWN", None, diagnostic
             diagnostic.update({"api": "complete", "creation_filetime": filetime})
             return "ACTIVE", filetime, diagnostic
         finally:
             diagnostic["close_handle"] = bool(kernel32.CloseHandle(handle))
             if not diagnostic["close_handle"]:
+                # A failed close makes the native inspection incomplete. Never
+                # propagate ACTIVE/DEAD when handle cleanup itself is uncertain.
                 diagnostic["close_handle_winerror"] = ctypes.get_last_error()
+                return "UNKNOWN", None, diagnostic
     except (ValueError, TypeError, OverflowError) as exc:
         diagnostic.update({
             "api": diagnostic.get("api", "input_validation"),
@@ -256,9 +263,13 @@ def _owner_status(owner: dict[str, Any]) -> str:
         return "ACTIVE" if current_start == int(owner["process_start_ticks"]) else "DEAD"
     if method == "windows_native_process":
         expected_creation = owner.get("process_creation_time_filetime")
-        if not isinstance(expected_creation, int) or expected_creation <= 0:
+        pid = owner.get("pid")
+        # bool is an int subclass in Python; require exact JSON integer types.
+        if type(expected_creation) is not int or not (0 < expected_creation <= 0xFFFFFFFFFFFFFFFF):
             return "UNKNOWN"
-        status, actual_creation = _windows_process_info(owner["pid"])
+        if type(pid) is not int or not (0 < pid <= 0xFFFFFFFF):
+            return "UNKNOWN"
+        status, actual_creation = _windows_process_info(pid)
         if status != "ACTIVE":
             return status
         if actual_creation is None:
@@ -269,9 +280,8 @@ def _owner_status(owner: dict[str, Any]) -> str:
             # Backward compatibility for pre-native owner records. Without a stored
             # creation FILETIME, a live PID is conservatively ACTIVE (PID reuse may
             # delay recovery); importantly, never call os.kill(pid, 0) on Windows.
-            try:
-                pid = int(owner["pid"])
-            except (ValueError, TypeError):
+            pid = owner.get("pid")
+            if type(pid) is not int or not (0 < pid <= 0xFFFFFFFF):
                 return "UNKNOWN"
             status, _ = _windows_process_info(pid)
             return status
