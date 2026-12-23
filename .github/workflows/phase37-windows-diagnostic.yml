@@ -2,6 +2,12 @@ name: Phase 37 Windows Native Diagnostic v1.2
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "windows_native_process_diagnostic.py"
+      - "phase37_crash_recovery.py"
+      - ".github/workflows/phase37-windows-diagnostic.yml"
   push:
     branches:
       - "phase37/windows-native-diagnostic-v1.2"
