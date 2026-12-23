@@ -70,8 +70,82 @@ def _proc_start_ticks(pid: int) -> int:
     return int(tail[19])
 
 
+def _windows_process_info(pid: int) -> tuple[str, int | None]:
+    """Return native Windows process liveness and creation FILETIME.
+
+    Access-denied and unexpected API failures are UNKNOWN. A missing PID is DEAD.
+    The caller must compare creation FILETIME to detect PID reuse.
+    """
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        pid = int(pid)
+        if pid <= 0:
+            return "UNKNOWN", None
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+        kernel32.GetProcessTimes.argtypes = (
+            wintypes.HANDLE,
+            ctypes.POINTER(wintypes.FILETIME),
+            ctypes.POINTER(wintypes.FILETIME),
+            ctypes.POINTER(wintypes.FILETIME),
+            ctypes.POINTER(wintypes.FILETIME),
+        )
+        kernel32.GetProcessTimes.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        kernel32.CloseHandle.restype = wintypes.BOOL
+
+        # PROCESS_QUERY_LIMITED_INFORMATION is sufficient for both queries.
+        handle = kernel32.OpenProcess(0x1000, False, pid)
+        if not handle:
+            error = ctypes.get_last_error()
+            return ("DEAD", None) if error in (87, 1168) else ("UNKNOWN", None)
+
+        try:
+            exit_code = wintypes.DWORD()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                return "UNKNOWN", None
+            if exit_code.value != 259:  # STILL_ACTIVE
+                return "DEAD", None
+
+            creation = wintypes.FILETIME()
+            exit_time = wintypes.FILETIME()
+            kernel_time = wintypes.FILETIME()
+            user_time = wintypes.FILETIME()
+            if not kernel32.GetProcessTimes(
+                handle,
+                ctypes.byref(creation),
+                ctypes.byref(exit_time),
+                ctypes.byref(kernel_time),
+                ctypes.byref(user_time),
+            ):
+                return "UNKNOWN", None
+            filetime = (int(creation.dwHighDateTime) << 32) | int(creation.dwLowDateTime)
+            return "ACTIVE", filetime
+        finally:
+            kernel32.CloseHandle(handle)
+    except (ValueError, TypeError, OverflowError):
+        return "UNKNOWN", None
+    except Exception:
+        # ctypes/API failures must never be interpreted as proof of process death.
+        return "UNKNOWN", None
+
+
 def _owner_identity() -> dict[str, Any]:
-    if Path("/proc").is_dir() and Path("/proc/sys/kernel/random/boot_id").is_file():
+    process_creation_time = None
+    if os.name == "nt":
+        method = "windows_native_process"
+        boot_id = None
+        start_ticks = None
+        status, process_creation_time = _windows_process_info(os.getpid())
+        if status != "ACTIVE" or process_creation_time is None:
+            raise RecoveryError("Cannot establish native Windows process identity; refusing staging")
+    elif Path("/proc").is_dir() and Path("/proc/sys/kernel/random/boot_id").is_file():
         method = "linux_proc_start_ticks"
         boot_id = _linux_boot_id()
         start_ticks = _proc_start_ticks(os.getpid())
@@ -88,6 +162,7 @@ def _owner_identity() -> dict[str, Any]:
         "hostname": socket.gethostname(),
         "boot_id": boot_id,
         "process_start_ticks": start_ticks,
+        "process_creation_time_filetime": process_creation_time,
         "liveness_method": method,
         "created_unix_ns": time.time_ns(),
         "recovery_state": "staging",
@@ -123,7 +198,27 @@ def _owner_status(owner: dict[str, Any]) -> str:
         except (PermissionError, ValueError, OSError, IndexError):
             return "UNKNOWN"
         return "ACTIVE" if current_start == int(owner["process_start_ticks"]) else "DEAD"
+    if method == "windows_native_process":
+        expected_creation = owner.get("process_creation_time_filetime")
+        if not isinstance(expected_creation, int) or expected_creation <= 0:
+            return "UNKNOWN"
+        status, actual_creation = _windows_process_info(owner["pid"])
+        if status != "ACTIVE":
+            return status
+        if actual_creation is None:
+            return "UNKNOWN"
+        return "ACTIVE" if actual_creation == expected_creation else "DEAD"
     if method == "conservative_pid_probe":
+        if os.name == "nt":
+            # Backward compatibility for pre-native owner records. Without a stored
+            # creation FILETIME, a live PID is conservatively ACTIVE (PID reuse may
+            # delay recovery); importantly, never call os.kill(pid, 0) on Windows.
+            try:
+                pid = int(owner["pid"])
+            except (ValueError, TypeError):
+                return "UNKNOWN"
+            status, _ = _windows_process_info(pid)
+            return status
         try:
             os.kill(int(owner["pid"]), 0)
             return "ACTIVE"
