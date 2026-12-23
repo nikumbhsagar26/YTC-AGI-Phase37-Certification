@@ -105,8 +105,14 @@ def _windows_process_info_diagnostic(pid: int) -> tuple[str, int | None, dict[st
         kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
         kernel32.CloseHandle.restype = wintypes.BOOL
 
+        # Query rights are needed for GetExitCodeProcess/GetProcessTimes;
+        # SYNCHRONIZE is additionally required by WaitForSingleObject.
+        process_query_limited_information = 0x1000
+        synchronize = 0x00100000
+        access = process_query_limited_information | synchronize
         diagnostic["api"] = "OpenProcess"
-        handle = kernel32.OpenProcess(0x1000, False, pid)
+        diagnostic["requested_access"] = access
+        handle = kernel32.OpenProcess(access, False, pid)
         if not handle:
             error = ctypes.get_last_error()
             diagnostic.update({"api": "OpenProcess", "winerror": error})
