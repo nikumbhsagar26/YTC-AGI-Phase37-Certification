@@ -206,6 +206,104 @@ class CrashRecoveryTests(unittest.TestCase):
         owner["pid"]=99999999
         self.assertEqual(cr._owner_status(owner),"DEAD")
 
+    def _run_fake_windows_process_info(
+        self, *, open_result=1234, open_error=5, wait_result=258,
+        exit_ok=True, exit_code=259, times_ok=True, close_ok=True,
+    ):
+        import ctypes
+
+        class FakeFunction:
+            def __init__(self, callback):
+                self.callback = callback
+                self.argtypes = None
+                self.restype = None
+
+            def __call__(self, *args):
+                return self.callback(*args)
+
+        def set_exit_code(_handle, output):
+            output._obj.value = exit_code
+            return exit_ok
+
+        def set_process_times(_handle, creation, _exit, _kernel, _user):
+            creation._obj.dwLowDateTime = 123456789
+            creation._obj.dwHighDateTime = 1
+            return times_ok
+
+        class FakeKernel32:
+            pass
+
+        kernel = FakeKernel32()
+        kernel.OpenProcess = FakeFunction(lambda *_: open_result)
+        kernel.WaitForSingleObject = FakeFunction(lambda *_: wait_result)
+        kernel.GetExitCodeProcess = FakeFunction(set_exit_code)
+        kernel.GetProcessTimes = FakeFunction(set_process_times)
+        kernel.CloseHandle = FakeFunction(lambda *_: close_ok)
+
+        with patch.object(ctypes, "WinDLL", return_value=kernel, create=True), patch.object(
+            ctypes, "get_last_error", return_value=open_error, create=True
+        ):
+            return cr._windows_process_info_diagnostic(1234)
+
+    def test11e_windows_owner_identity_rejects_malformed_pid_and_filetime_types(self):
+        base = {
+            "protocol": cr.PROTOCOL, "pid": 1234, "hostname": cr.socket.gethostname(),
+            "liveness_method": "windows_native_process", "claim_id": "strict-types",
+            "process_creation_time_filetime": 987654321,
+        }
+        with patch.object(cr, "_windows_process_info", return_value=("ACTIVE", 987654321)) as probe:
+            for bad_pid in (True, False, "1234", 0, -1, 0x100000000):
+                owner = dict(base, pid=bad_pid)
+                self.assertEqual(cr._owner_status(owner), "UNKNOWN", repr(bad_pid))
+            for bad_time in (True, False, "987654321", 0, -1, 0x10000000000000000):
+                owner = dict(base, process_creation_time_filetime=bad_time)
+                self.assertEqual(cr._owner_status(owner), "UNKNOWN", repr(bad_time))
+            probe.assert_not_called()
+
+    def test11f_windows_native_close_handle_failure_forces_unknown(self):
+        status, creation, diagnostic = self._run_fake_windows_process_info(close_ok=False)
+        self.assertEqual((status, creation), ("UNKNOWN", None))
+        self.assertFalse(diagnostic["close_handle"])
+        self.assertIn("close_handle_winerror", diagnostic)
+
+    def test11g_windows_native_wait_api_failures_are_unknown(self):
+        status, creation, diagnostic = self._run_fake_windows_process_info(wait_result=0xFFFFFFFF)
+        self.assertEqual((status, creation), ("UNKNOWN", None))
+        self.assertEqual(diagnostic["api"], "WaitForSingleObject")
+        status, creation, diagnostic = self._run_fake_windows_process_info(wait_result=123)
+        self.assertEqual((status, creation), ("UNKNOWN", None))
+        self.assertEqual(diagnostic["api"], "WaitForSingleObject")
+
+    def test11h_windows_native_exit_code_api_failures_are_unknown(self):
+        status, creation, diagnostic = self._run_fake_windows_process_info(exit_ok=False)
+        self.assertEqual((status, creation), ("UNKNOWN", None))
+        self.assertEqual(diagnostic["api"], "GetExitCodeProcess")
+        status, creation, diagnostic = self._run_fake_windows_process_info(exit_code=123)
+        self.assertEqual((status, creation), ("UNKNOWN", None))
+        self.assertEqual(diagnostic["result"], "unexpected_exit_code")
+
+    def test11i_windows_native_process_times_failure_is_unknown(self):
+        status, creation, diagnostic = self._run_fake_windows_process_info(times_ok=False)
+        self.assertEqual((status, creation), ("UNKNOWN", None))
+        self.assertEqual(diagnostic["api"], "GetProcessTimes")
+
+    def test11j_windows_native_open_process_errors_are_classified_safely(self):
+        status, creation, diagnostic = self._run_fake_windows_process_info(open_result=0, open_error=5)
+        self.assertEqual((status, creation), ("UNKNOWN", None))
+        self.assertEqual(diagnostic["winerror"], 5)
+        status, creation, diagnostic = self._run_fake_windows_process_info(open_result=0, open_error=87)
+        self.assertEqual((status, creation), ("DEAD", None))
+        self.assertEqual(diagnostic["winerror"], 87)
+
+    def test11k_windows_native_valid_process_and_terminated_process(self):
+        status, creation, diagnostic = self._run_fake_windows_process_info()
+        self.assertEqual(status, "ACTIVE")
+        self.assertEqual(creation, (1 << 32) | 123456789)
+        self.assertTrue(diagnostic["close_handle"])
+        status, creation, diagnostic = self._run_fake_windows_process_info(wait_result=0)
+        self.assertEqual((status, creation), ("DEAD", None))
+        self.assertTrue(diagnostic["close_handle"])
+
     def test11d_windows_owner_identity_diagnostic_is_reported_fail_closed(self):
         diagnostic = {"api": "OpenProcess", "winerror": 5}
         with patch.object(cr.os, "name", "nt"), patch.object(
