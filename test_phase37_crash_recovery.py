@@ -357,8 +357,11 @@ class CrashRecoveryTests(unittest.TestCase):
             stage=root/"target"; stage.mkdir(); (stage/"partial").write_text("keep")
             external=Path(td)/"external"; external.mkdir()
             create_symlink_or_skip(self, quarantine/qname, external, target_is_directory=True)
-            with self.assertRaises(cr.RecoveryError):
-                cr.recover_abandoned_stage(root,"target")
+            # Isolate the quarantine-symlink guard from platform-specific PID
+            # liveness behavior. The owner is treated as DEAD only for this test.
+            with patch.object(cr, "_owner_status", return_value="DEAD"):
+                with self.assertRaises(cr.RecoveryError):
+                    cr.recover_abandoned_stage(root,"target")
             self.assertTrue((stage/"partial").exists())
             self.assertFalse((external/"phase37_quarantine_receipt.json").exists())
 
