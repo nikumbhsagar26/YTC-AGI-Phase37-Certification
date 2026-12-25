@@ -48,7 +48,45 @@ A PR must:
 
 A PR without a valid prior authorization reference may be closed without review. Opening a PR does not itself authorize work or guarantee acceptance.
 
-## 5. Review and merge authority
+## 5. Roles and decision rights
+
+### Developer / Contributor
+- Proposes work and waits for explicit Founder authorization before starting official project work.
+- Implements only the approved scope and provides reproducible validation evidence.
+- Responds to review findings and does not approve or merge their own PR.
+
+### Independent Reviewer
+- Is selected or accepted by the Founder for the specific PR based on relevant technical or research competence.
+- Must not be the PR author and should disclose conflicts of interest or material involvement in the change.
+- Independently examines the change within the assigned review scope, including correctness, tests, security, reproducibility, and limitations as relevant.
+- Records findings as **Approve**, **Request changes**, or **Comment** and explains material concerns.
+- Provides advice and review evidence only. A reviewer does not receive merge authority or Repository Admin access by virtue of reviewing.
+- An external expert without repository review permission may provide an advisory review in the PR discussion. GitHub's required formal approval may need a reviewer with suitable repository access; the Founder must not grant broad write/admin access solely to obtain a review.
+
+### Founder / Project Owner
+- Approves, rejects, narrows, or revokes proposed work.
+- Selects reviewers and defines their review scope.
+- Resolves disagreements and decides whether review findings have been adequately addressed.
+- Retains final acceptance and merge authority for `main`.
+- May use an applicable administrative bypass only as a documented exception; bypassing a required approval is not evidence of independent review.
+
+## 6. Review model and risk levels
+
+The default model is **Developer → Independent Reviewer → Founder**. Review depth should be proportionate to risk:
+
+| Change category | Expected review | Final decision |
+|---|---|---|
+| Documentation / low-risk metadata | Founder review; independent review when claims or policy are consequential | Founder |
+| Small isolated bug fix | Independent technical review where practical, plus test evidence | Founder |
+| Core runtime, IQ, memory, reasoning, learning, or architecture | Independent technical review and relevant tests; research claims need evidence review | Founder |
+| Security, privacy, permissions, credentials, or repository controls | Independent security review before merge; no routine bypass | Founder |
+| Major architectural or high-impact changes | More than one relevant expert review where practical, documented rationale and validation | Founder |
+
+For high-risk changes, the Founder should not use an approval bypass to substitute for the independent review. If a suitable reviewer is unavailable, defer the merge or document a deliberate risk exception and its rationale; do not describe the change as independently reviewed.
+
+A review approval is an input to the decision, not a guarantee of correctness and not permission to merge. The Founder may request additional review or reject a PR despite an approval.
+
+## 7. Review and merge authority
 
 - The Founder controls final acceptance and merge decisions.
 - Contributors must respond to review comments and resolve requested changes.
@@ -56,7 +94,7 @@ A PR without a valid prior authorization reference may be closed without review.
 - No contributor may merge their own contribution unless the Founder has explicitly granted that authority for the specific PR.
 - Approval of a proposal is not approval of the resulting code. Code review and final merge are separate decisions.
 
-## 6. Current enforcement limits
+## 8. Current enforcement limits
 
 This policy is currently a **manual, Founder-managed process**. The Issue form and PR template collect information and make the rules visible; they do not technically prevent someone from forking the public repository, creating a branch, or opening an unsolicited PR.
 
@@ -64,7 +102,7 @@ GitHub branch protection governs changes to protected branches; it does not stop
 
 No new GitHub Actions workflow is introduced by this policy. Existing workflows are not changed or triggered by these documentation templates.
 
-## 7. Contributor acknowledgement
+## 9. Contributor acknowledgement
 
 By submitting a proposal or PR, you acknowledge that:
 - you will wait for explicit Founder authorization before starting official project work;
