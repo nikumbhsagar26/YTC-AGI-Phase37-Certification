@@ -7,6 +7,17 @@
 
 **Do not submit this PR as an authorized project contribution unless the linked proposal contains explicit prior Founder authorization.**
 
+## Independent review (Founder-coordinated)
+
+- Reviewer account / expert:
+- Relevant expertise:
+- Review scope:
+- Review outcome: Pending / Approve / Request changes / Advisory comments
+- Link to review or written findings:
+- Conflicts of interest disclosed: Yes / None known
+
+For high-risk code, security, privacy, permissions, or architecture changes, an independent review is expected before merge. A Founder bypass does not count as an independent review.
+
 ## Change summary
 
 Describe what changed and why.
@@ -34,3 +45,4 @@ Describe known risks, compatibility effects, assumptions, and remaining work.
 - [ ] I received explicit Founder authorization before beginning this official project work.
 - [ ] This PR implements only the authorized scope; any scope expansion was approved separately.
 - [ ] I understand that proposal authorization is not code approval and that only the Founder decides whether to merge into `main`.
+- [ ] I understand that a reviewer advises on quality but does not receive merge or administrator authority.
