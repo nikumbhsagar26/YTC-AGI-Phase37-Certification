@@ -1,0 +1,94 @@
+name: Work Proposal (Founder Authorization Required)
+description: Propose research or engineering work for the official YTC-AGI project. Do not start before explicit Founder approval.
+title: "[PROPOSAL] "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Important — proposal is not permission to begin.**
+        Do not start work intended for the official YTC-AGI project until the Founder posts an explicit written authorization in this Issue. Public forks and independent experiments are separate from authorized project work.
+  - type: input
+    id: contributor
+    attributes:
+      label: GitHub username / contributor identity
+      description: Identify the account and people who would perform the work.
+      placeholder: "@username"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Proposed work area
+      options:
+        - YTC-AGI core / architecture research
+        - YTC-IQ
+        - Memory and runtime
+        - Phase 37 reliability / certification
+        - Security / privacy
+        - Documentation
+        - Evaluation / testing
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: objective
+    attributes:
+      label: Objective and expected outcome
+      description: What problem will this solve, and what deliverable do you propose?
+    validations:
+      required: true
+  - type: textarea
+    id: approach
+    attributes:
+      label: Proposed technical or research approach
+      description: Explain the method, evidence, references, and assumptions.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Exact proposed scope
+      description: List files, modules, interfaces, datasets, or systems that may be affected. State what will not be changed.
+    validations:
+      required: true
+  - type: textarea
+    id: risks
+    attributes:
+      label: Risks, dependencies, and security considerations
+      description: Include data handling, dependencies, compatibility, and possible regressions.
+    validations:
+      required: true
+  - type: textarea
+    id: validation
+    attributes:
+      label: Validation plan
+      description: Proposed tests, reproducibility steps, expected evidence, and whether any workflow or paid resource would be needed.
+    validations:
+      required: true
+  - type: input
+    id: estimate
+    attributes:
+      label: Estimated effort and proposed timeline
+      placeholder: "e.g. 2 days; proposed completion date"
+    validations:
+      required: true
+  - type: dropdown
+    id: workflow
+    attributes:
+      label: Authorization acknowledgement
+      description: Select the statement that applies before submitting.
+      options:
+        - I understand this is only a proposal and I will wait for explicit written Founder authorization before starting official project work.
+        - I cannot agree to wait for authorization.
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: Submission confirmations
+      options:
+        - label: I have not represented this proposal as approved or officially assigned.
+          required: true
+        - label: I will not modify workflows, secrets, branch rules, repository settings, or unrelated files without separate explicit authorization.
+          required: true
