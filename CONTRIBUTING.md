@@ -86,7 +86,7 @@ For high-risk changes, the Founder should not use an approval bypass to substitu
 
 A review approval is an input to the decision, not a guarantee of correctness and not permission to merge. The Founder may request additional review or reject a PR despite an approval.
 
-## 7. Review and merge authority
+For reviewer eligibility, authorization records, access boundaries, and review outcomes, see [Reviewer Selection and Authorization Policy](REVIEWER_SELECTION_AND_AUTHORIZATION.md).\n\n## 7. Review and merge authority
 
 - The Founder controls final acceptance and merge decisions.
 - Contributors must respond to review comments and resolve requested changes.
