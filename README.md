@@ -31,7 +31,7 @@ Visible Phase 37 code includes:
 
 ## 3. Development represented in the project
 
-The project materials and prototype archive supplied for this documentation include the following workstreams. Their presence as code, specifications or test assets does not automatically mean every component is integrated into this Phase 37 repository or has passed independent end-to-end validation.
+The project materials and the separately supplied prototype archive reviewed during documentation include the following workstreams. The prototype archive is not part of this Phase 37 GitHub repository unless its files are separately committed. Their presence as code, specifications or test assets does not automatically mean every component is integrated into this repository or has passed independent end-to-end validation.
 
 ### 3.1 Engineering and reliability foundations
 
@@ -68,7 +68,7 @@ Phase 37 focuses on native-platform reliability and cross-platform certification
 | Windows process identity | Native process inspection encountered `WaitForSingleObject` access-denied behavior (`WinError 5`) | Windows owner-identity/recovery path needs investigation |
 | Windows child-process diagnostic | A diagnostic run stopped after the child-process start checkpoint; the precise `Popen` failure was not captured | Better exception and OS-error capture is required |
 
-Some reviewed Ubuntu jobs passed their recorded test cases. Platform-specific failures remain, and not all historical artifacts have been independently rescanned to the same depth.
+Within the reviewed Batch 26 evidence, Ubuntu Python 3.11 and Python 3.13 each recorded 5/5 passing test cases. This result applies only to those recorded jobs and test scopes; it does not establish full platform certification. Platform-specific failures remain, and not all historical artifacts have been independently rescanned to the same depth.
 
 **Audit limitation:** The reviewed artifact inventory contained 462 artifacts. The reconciled unique-ID coverage recorded in the previous audit was 150 of 462 (32.47%). This is not a claim that all 462 artifacts, all source files or the entire repository have been fully audited. Historical batches were not all independently rechecked to an identical standard.
 
@@ -162,9 +162,10 @@ YTC-AGI welcomes research discussion and contributions from developers and resea
 - Interested contributors can discuss issues and propose changes through GitHub.
 - Changes intended for `main` are governed by the repository's active branch rules and Pull Request review requirements.
 - Repository access and merge permissions are controlled by the repository owner.
-- A separate pre-work authorization workflow—requiring a developer to obtain permission before beginning assigned work—is **not yet implemented**. A Pull Request approval rule is not the same as pre-work authorization.
+- The project owner's intended collaboration policy is that contributors obtain explicit permission before beginning assigned project work.
+- A separate pre-work authorization workflow enforcing that policy is **not yet implemented**. A Pull Request approval rule is not the same as pre-work authorization, and public repository visibility cannot prevent people from independently forking or experimenting with their own copies.
 
-Before starting substantial proposed work, contributors are encouraged to open an issue describing the proposed task and wait for a response from the project owner. This is a coordination recommendation, not an automated access-control mechanism.
+Before starting substantial work intended for the official project, contributors should open an issue describing the proposed task and wait for explicit permission from the project owner. Until a dedicated workflow exists, this is a human-managed coordination process, not an automated access-control mechanism.
 
 ## 10. Research integrity and limitations
 
@@ -190,7 +191,7 @@ A verified, supported end-user installation procedure has not yet been establish
 
 ## 12. Ownership, licensing and use
 
-This README does not add or select an open-source license, grant additional usage rights or create a new collaboration agreement. Refer to the repository's actual license and settings for the current legal and access position. Public visibility by itself should not be assumed to grant broad reuse or redistribution rights.
+No `LICENSE` file was found in the repository's `main` branch when this README revision was reviewed. This README does not add or select an open-source license, grant additional usage rights or create a new collaboration agreement. Public visibility by itself should not be assumed to grant broad reuse or redistribution rights. The project owner should obtain appropriate legal guidance and add an explicit license if reuse or contribution terms are to be defined.
 
 ## 13. Project direction
 
